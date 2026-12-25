@@ -2,8 +2,16 @@
 
 Fit tumor purity, ploidy, and copy numbers for a matched GRCh38 tumor and
 normal pair with [PURPLE 4.4](https://github.com/hartwigmedical/hmftools/blob/purple-v4.4/purple/README.md).
-The Task consumes AMBER and COBALT profiles. It runs without small variant
-or structural variant calls, driver analysis, or charts.
+Use AMBER and COBALT profiles alone, or supply `variants=PurpleVariants(...)`
+for variant-assisted fitting and driver analysis. Charts are disabled.
+
+Pass the somatic and germline PAVE outputs, ESVEE outputs, driver panel TSV,
+and somatic and germline hotspot VCFs as shown in the [example](example/workflow.py).
+The task tracks each VCF and Tabix index. In addition to the four profile
+outputs, it retains `somatic_drivers`, `germline_drivers`, and four pairs
+of VCFs and indexes. Use the keys `somatic_vcf`, `germline_vcf`,
+`somatic_sv_vcf`, and `germline_sv_vcf`, replacing `_vcf` with `_tbi`
+for indexes. Existing profile-only calls work unchanged.
 
 ## Register a fit
 
@@ -38,7 +46,7 @@ fit = gwf.task(
 Use `fit.outputs["purity"]` for the fit table including ploidy. Inspect
 `purple_qc` before using the results. The `somatic_copy_numbers` and
 `gene_copy_numbers` tables report segment and gene estimates, respectively.
-All four outputs survive cleanup.
+All exposed outputs survive cleanup.
 
 Set cores, memory, and walltime for each pair. The Task passes the core
 count to PURPLE and reserves three quarters of the memory for the Java
@@ -49,7 +57,7 @@ image by digest when you omit `image`.
 ## Build and validate
 
 Use native x86-64 Linux, Apptainer with local build privileges, Conda with
-conda-build, and Python 3.12. The [runtime lock](images/runtime/envs/runtime/conda-linux-64.lock)
+conda-build, Python 3.12, bgzip, and tabix. The [runtime lock](images/runtime/envs/runtime/conda-linux-64.lock)
 pins Java 17 and Bioconda `hmftools-purple=4.4=hdfd78af_1`.
 
 ```bash

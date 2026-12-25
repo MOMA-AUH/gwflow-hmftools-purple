@@ -1,6 +1,7 @@
 """Generate small artificial paired profiles for testing PURPLE file handling."""
 
 import gzip
+import subprocess
 from pathlib import Path
 
 data = Path("data")
@@ -51,3 +52,31 @@ for index, chrom in enumerate((*range(1, 23), 'X', 'Y'), 1):
                  '33599150,33599349,1,33599150,33599349,0,0,33599150,33599347')
 (data / 'ensembl_gene_data.csv').write_text('\n'.join(genes) + '\n')
 (data / 'ensembl_trans_exon_data.csv').write_text('\n'.join(exons) + '\n')
+
+# Minimal synthetic call sets for exercising variant inputs and driver output.
+
+header = (
+    "##fileformat=VCFv4.2\n##contig=<ID=chr21,length=46709983>\n"
+    '##FILTER=<ID=PASS,Description="Passed">\n'
+    '##INFO=<ID=TIER,Number=1,Type=String,Description="Tier">\n'
+    '##INFO=<ID=IMPACT,Number=.,Type=String,Description="Impact">\n'
+    '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
+    '##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allelic depths">\n'
+    '##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Depth">\n'
+    '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tN\tT\n'
+)
+for kind in ("somatic", "germline", "somatic_sv", "germline_sv"):
+    path = data / f"{kind}.vcf"
+    body = ""
+    if kind == "somatic":
+        body = ("chr21\t33599202\t.\tC\tG\t200\tPASS\tTIER=HOTSPOT;"
+                "IMPACT=TEST21,ENSTTEST21,missense_variant,MISSENSE,false,c.53C>G,p.Test,,MISSENSE,1"
+                "\tGT:AD:DP\t0/0:40,0:40\t0/1:25,15:40\n")
+    path.write_text(header + body)
+    subprocess.run(["bgzip", path], check=True)
+    subprocess.run(["tabix", "-p", "vcf", str(path) + ".gz"], check=True)
+for mode in ("somatic", "germline"):
+    (data / f"{mode}.hotspots.vcf").write_text(
+        "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+        "chr21\t33599202\t.\tC\tG\t.\tPASS\t.\n")
+(data / "drivers.tsv").write_text('gene\treportMissense\treportNonsense\treportSplice\treportDeletion\treportHetDeletion\thetDeletionThreshold\treportLoh\treportDisruption\treportAmplification\tamplificationRatio\treportSomaticHotspot\tlikelihoodType\treportGermlineVariant\treportGermlineHotspot\treportGermlineDisruption\treportGermlineDeletion\treportGermlineAmplification\tadditionalReportedTranscripts\treportPGX\treportHighExpression\treportNovelSpliceJunction\nTEST21\tTRUE\tTRUE\tTRUE\tTRUE\tFALSE\t0.6\tFALSE\tTRUE\tFALSE\t3\tTRUE\tTSG\tNONE\tNONE\tNONE\tNONE\tFALSE\t\tFALSE\tFALSE\tFALSE\n')
