@@ -1,6 +1,7 @@
 """Exercise the same workflow a user runs, against a fresh Conda installation."""
 
 import argparse
+import csv
 import hashlib
 import json
 import os
@@ -17,7 +18,7 @@ from gwf.backends.local import get_socket_path
 
 ROOT = Path(__file__).resolve().parents[2]
 GWFLOW = Path(sys.prefix, "bin", "gwflow")
-TASK = "summary__example"
+TASK = "purple__example"
 
 
 def gwflow(*args):
@@ -30,29 +31,57 @@ def status():
     return row
 
 
+def check_fit(directory):
+    def read(suffix):
+        with (directory / f"T.purple.{suffix}").open() as stream:
+            return list(csv.DictReader(stream, delimiter="\t"))
+
+    fit, = read("purity.tsv")
+    assert fit["runMode"] == "TUMOR_GERMLINE"
+    assert 0 < float(fit["purity"]) <= 1 and 0 < float(fit["ploidy"]) <= 8
+    segments = read("cnv.somatic.tsv")
+    left, right = [row for row in segments if int(row["depthWindowCount"]) > 0]
+    assert int(left["end"]) == 30_000_000 and int(right["start"]) == 30_000_001
+    assert float(left["copyNumber"]) < float(right["copyNumber"])
+    gene, = read("cnv.gene.tsv")
+    assert (gene["gene"], gene["chromosome"]) == ("TEST21", "chr21")
+    assert gene["minCopyNumber"] == right["copyNumber"]
+    with (directory / "T.purple.qc").open() as stream:
+        qc = dict(csv.reader(stream, delimiter="\t"))
+    assert qc["QCStatus"] == "PASS" and int(qc["CopyNumberSegments"]) == len(segments)
+    return len(segments)
+
+
 def exercise(work):
-    def run(expected):
+    results = work / "results" / TASK
+
+    def run():
         gwflow("run", TASK)
         gwflow("wait", TASK, "--interval", "1", "--timeout", "600")
-        assert (work / "results/summary/count.txt").read_text() == f"{expected}\n"
         row = status()
         assert row["next_action"] == "reuse" and row["attempt_id"], row
         return row["attempt_id"]
 
-    first = run(2)
+    first = run()
+    segments = check_fit(results)
     gwflow("clean", TASK, "--delete")
     assert status()["next_action"] == "reuse"
-    assert run(2) == first
-    (work / "profile.toml").write_text("[count]\nminimum_length = 2\n")
+    assert check_fit(results) == segments
+    assert run() == first
+    # Change an input and require a fresh fit using the updated annotation.
+    genes = work / "data/ensembl_gene_data.csv"
+    genes.write_text(genes.read_text().replace(",TEST21,", ",RENAMED21,"))
     assert status()["next_action"] == "run"
-    second = run(1)
+    second = run()
     assert first != second
-    return {"initial_attempt": first, "changed_attempt": second}
+    assert "RENAMED21" in (results / "T.purple.cnv.gene.tsv").read_text()
+    return {"initial_attempt": first, "changed_attempt": second, "segments": segments}
 
 
 def setup(work, image):
-    for name in ("workflow.py", "profile.toml", "lines.txt"):
+    for name in ("workflow.py", "profile.toml", "prepare.py"):
         shutil.copy(ROOT / "example" / name, work)
+    subprocess.run([sys.executable, "prepare.py"], check=True)
     package = files("gwflow_hmftools_purple")
     assert Path(package).resolve().is_relative_to(Path(sys.prefix).resolve())
     manifest = json.loads(package.joinpath("image-manifest.json").read_text())
@@ -89,11 +118,11 @@ def main():
     os.chdir(work)
     evidence = setup(work, image)
     if evidence["image_registry_ref"]:
-        os.environ.pop("WORKFLOW_SIF", None)
+        os.environ.pop("PURPLE_SIF", None)
         cache = work / "image-cache"
         os.environ["GWFLOW_IMAGE_CACHE"] = str(cache)
     else:
-        os.environ["WORKFLOW_SIF"] = str(image)
+        os.environ["PURPLE_SIF"] = str(image)
     gwflow("config", "set", "backend", "local")
     with (work / "workers.log").open("w") as log:
         worker = subprocess.Popen([GWFLOW, "-b", "local", "workers", "-n", "2", "--max-memory", "4g"],

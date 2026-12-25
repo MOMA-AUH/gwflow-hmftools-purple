@@ -1,46 +1,75 @@
 import shlex
-import subprocess
-import sys
-import tempfile
 import unittest
 from pathlib import Path
 
-from gwflow_hmftools_purple import CountParameters, Resources, TextInput, count_lines
+from gwflow_hmftools_purple import PurpleReference, purple
 
 
-def build(minimum=1, **options):
-    return count_lines(text=TextInput("a file.txt"), parameters=CountParameters(minimum),
-                       **({"image": "/local/example.sif"} | options))
+def build(**changes):
+    args = dict(
+        tumor="Case-T", normal="Case-N",
+        amber={"b_allele_frequencies": "alleles.gz", "tumor_segments": "baf.pcf",
+               "quality_control": "qc"},
+        cobalt={"read_depth_ratios": "ratios.gz", "tumor_segments": "tumor.pcf",
+                "normal_segments": "normal.pcf"},
+        fasta="g.fa", fai="g.fai", sequence_dict="g.dict", gc_profile="gc.cnp",
+        reference=PurpleReference(Path("cache/genes.csv"), "cache/exons.csv"),
+        resources={"cores": 2, "memory": "4GiB", "walltime": "00:20:00"},
+        image="/local/purple.sif",
+    )
+    return purple(**(args | changes))
 
 
-class CountTests(unittest.TestCase):
+class PurpleTests(unittest.TestCase):
     def test_validate_before_submission(self):
-        for value in (True, -1, 0.1, "2"):
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                build(value)
-        with self.assertRaises(ValueError):
-            build(image="relative.sif")
-        with self.assertRaises(ValueError):
-            TextInput("")
+        for name in ("", "T/name", "-flag", "T N", "T;echo", "T" * 250):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                build(tumor=name)
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            build(normal="Case-T")
+        with self.assertRaisesRegex(TypeError, "PurpleReference"):
+            build(reference="cache")
+        with self.assertRaisesRegex(ValueError, "quality_control"):
+            build(amber={"tumor_segments": "s", "b_allele_frequencies": "b"})
+        with self.assertRaisesRegex(ValueError, "normal_segments"):
+            build(cobalt={"tumor_segments": "s", "read_depth_ratios": "r"})
+        with self.assertRaisesRegex(ValueError, "absolute"):
+            build(image="purple.sif")
+        with self.assertRaisesRegex(ValueError, "memory"):
+            build(resources={"cores": 1, "walltime": "00:20:00"})
 
-    def test_staged_input_and_result(self):
+    def test_staged_inputs_and_results(self):
         task = build()
-        target = task.targets["count"]
-        self.assertEqual(str(target.image), "/local/example.sif")
-        self.assertEqual(set(target.stage_as), {"input.txt"})
-        self.assertEqual(set(task.retained), {"count"})
-        with tempfile.TemporaryDirectory() as work:
-            Path(work, "input.txt").write_text("a\r\n\r\ncafé", encoding="utf-8")
-            for minimum, expected in ((0, 3), (1, 2), (2, 1), (5, 0)):
-                spec = build(minimum).targets["count"].spec
-                launch = "micromamba run -p /opt/conda/envs/runtime python "
-                self.assertTrue(spec.startswith(launch), spec)
-                args = spec.removeprefix(launch)
-                # Exercise the same arguments outside Apptainer for the offline test.
-                subprocess.run(["bash", "-ec", f"{shlex.quote(sys.executable)} {args}"], cwd=work, check=True)
-                self.assertEqual(Path(work, "count.txt").read_text(), f"{expected}\n")
+        target = task.targets["process"]
+        self.assertEqual(target.stage_as, {
+            "amber/Case-T.amber.baf.tsv.gz": "alleles.gz",
+            "amber/Case-T.amber.baf.pcf": "baf.pcf",
+            "amber/Case-T.amber.qc": "qc",
+            "cobalt/Case-T.cobalt.ratio.tsv.gz": "ratios.gz",
+            "cobalt/Case-T.cobalt.ratio.pcf": "tumor.pcf",
+            "cobalt/Case-N.cobalt.ratio.pcf": "normal.pcf",
+            "reference.fa": "g.fa", "reference.fa.fai": "g.fai", "reference.dict": "g.dict",
+            "gc_profile.cnp": "gc.cnp",
+            "ensembl/ensembl_gene_data.csv": Path("cache/genes.csv"),
+            "ensembl/ensembl_trans_exon_data.csv": "cache/exons.csv",
+        })
+        self.assertCountEqual(target.inputs, target.stage_as.values())
+        self.assertCountEqual(task.inputs, target.inputs)
+        self.assertEqual({key: path for key, (_, path) in task.retained.items()}, {
+            "purity": "Case-T.purple.purity.tsv",
+            "somatic_copy_numbers": "Case-T.purple.cnv.somatic.tsv",
+            "gene_copy_numbers": "Case-T.purple.cnv.gene.tsv",
+            "purple_qc": "Case-T.purple.qc",
+        })
 
-    def test_only_analysis_changes_the_command(self):
-        spec = build().targets["count"].spec
-        self.assertNotEqual(spec, build(2).targets["count"].spec)
-        self.assertEqual(spec, build(resources=Resources(memory="2g")).targets["count"].spec)
+    def test_command_uses_requested_budget_and_staged_files(self):
+        target = build().targets["process"]
+        self.assertEqual(target.image, "/local/purple.sif")
+        self.assertEqual(target.options, {"cores": 2, "memory": "4096m", "walltime": "00:20:00"})
+        self.assertEqual(shlex.split(target.spec), [
+            "micromamba", "run", "-p", "/opt/conda/envs/runtime", "purple", "-Xmx3072m",
+            "-tumor", "Case-T", "-reference", "Case-N", "-amber_dir", "amber",
+            "-cobalt_dir", "cobalt", "-ref_genome", "reference.fa", "-ref_genome_version", "38",
+            "-gc_profile", "gc_profile.cnp", "-ensembl_data_dir", "ensembl",
+            "-threads", "2", "-no_charts", "-output_dir", "./",
+        ])

@@ -1,13 +1,14 @@
 import json
+import re
 import shlex
+from collections.abc import Mapping
 from importlib.resources import files
 from pathlib import Path
 
 from gwflow import Task, task_template
 
-from .inputs import TextInput
-from .parameters import CountParameters
-from .resources import Resources
+from .inputs import PurpleReference
+from .resources import job_budget
 
 
 def _image(path):
@@ -23,38 +24,72 @@ def _image(path):
 
 
 @task_template
-def count_lines(
+def purple(
     *,
-    text: TextInput,
-    parameters: CountParameters,
-    resources: Resources = Resources(),
+    tumor: str,
+    normal: str,
+    amber: Mapping,
+    cobalt: Mapping,
+    fasta: str | Path,
+    fai: str | Path,
+    sequence_dict: str | Path,
+    gc_profile: str | Path,
+    reference: PurpleReference,
+    resources: Mapping,
     image: str | Path | None = None,
 ) -> Task:
-    """Retain the number of UTF-8 lines meeting the requested length."""
-    if not isinstance(text, TextInput) or not isinstance(parameters, CountParameters):
-        raise TypeError("Expected TextInput and CountParameters")
-    if not isinstance(resources, Resources):
-        raise TypeError("Expected Resources")
-    task = Task(inputs=[text.path])
-    target = task.target(
-        "count",
-        inputs=[text.path],
-        stage_as={"input.txt": text.path},
-        outputs=["count.txt"],
-        cores=1,
-        memory=resources.memory,
-        walltime=resources.walltime,
-        image=_image(image),
-    )
-    # Include the computation and its effective arguments in the tracked command.
-    program = (
-        "import sys\n"
-        "minimum = int(sys.argv[1])\n"
-        "with open('input.txt', encoding='utf-8') as lines:\n"
-        "    print(sum(len(line.rstrip('\\n')) >= minimum for line in lines))"
-    )
-    command = ["micromamba", "run", "-p", "/opt/conda/envs/runtime",
-               "python", "-Ic", program, str(parameters.minimum_length)]
-    target << shlex.join(command) + " > count.txt"
-    task.retain("count", source=target.output("count.txt"), path="count.txt")
+    """Fit paired GRCh38 purity and copy numbers from named AMBER and COBALT outputs."""
+    for role, name, suffix in (("tumor", tumor, ".purple.somatic.clonality.tsv"),
+                               ("normal", normal, ".cobalt.ratio.pcf")):
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
+            raise ValueError(f"Invalid {role} sample name")
+        if len(name + suffix) > 255:
+            raise ValueError(f"{role} filename exceeds 255 bytes")
+    if tumor == normal:
+        raise ValueError("tumor and normal must have distinct sample names")
+    if not isinstance(reference, PurpleReference):
+        raise TypeError("reference must be a PurpleReference")
+    for tool, fileset, keys in (
+        ("amber", amber, ("b_allele_frequencies", "tumor_segments", "quality_control")),
+        ("cobalt", cobalt, ("read_depth_ratios", "tumor_segments", "normal_segments")),
+    ):
+        if not isinstance(fileset, Mapping):
+            raise TypeError(f"{tool} must be a mapping of named outputs")
+        for key in keys:
+            if fileset.get(key) is None:
+                raise ValueError(f"{tool} requires {key}")
+    options, heap_mib = job_budget(resources)
+    staged = {
+        f"amber/{tumor}.amber.baf.tsv.gz": amber["b_allele_frequencies"],
+        f"amber/{tumor}.amber.baf.pcf": amber["tumor_segments"],
+        f"amber/{tumor}.amber.qc": amber["quality_control"],
+        f"cobalt/{tumor}.cobalt.ratio.tsv.gz": cobalt["read_depth_ratios"],
+        f"cobalt/{tumor}.cobalt.ratio.pcf": cobalt["tumor_segments"],
+        f"cobalt/{normal}.cobalt.ratio.pcf": cobalt["normal_segments"],
+        "reference.fa": fasta,
+        "reference.fa.fai": fai,
+        "reference.dict": sequence_dict,
+        "gc_profile.cnp": gc_profile,
+        "ensembl/ensembl_gene_data.csv": reference.gene_data,
+        "ensembl/ensembl_trans_exon_data.csv": reference.trans_exon_data,
+    }
+    outputs = {
+        "purity": f"{tumor}.purple.purity.tsv",
+        "somatic_copy_numbers": f"{tumor}.purple.cnv.somatic.tsv",
+        "gene_copy_numbers": f"{tumor}.purple.cnv.gene.tsv",
+        "purple_qc": f"{tumor}.purple.qc",
+    }
+    task = Task(inputs=list(staged.values()))
+    target = task.target("process", inputs=task.inputs, stage_as=staged,
+                         outputs=list(outputs.values()), image=_image(image), **options)
+    target << shlex.join([
+        "micromamba", "run", "-p", "/opt/conda/envs/runtime",
+        "purple", f"-Xmx{heap_mib}m", "-tumor", tumor, "-reference", normal,
+        "-amber_dir", "amber", "-cobalt_dir", "cobalt",
+        "-ref_genome", "reference.fa", "-ref_genome_version", "38",
+        "-gc_profile", "gc_profile.cnp", "-ensembl_data_dir", "ensembl",
+        "-threads", str(options["cores"]), "-no_charts", "-output_dir", "./",
+    ])
+    for key, filename in outputs.items():
+        task.retain(key, source=target.output(filename), path=filename)
     return task

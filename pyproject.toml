@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "gwflow-hmftools-purple"
 version = "0.1.0"
-description = "Count lines in a text file with gwflow"
+description = "Fit paired tumor purity and copy numbers from AMBER and COBALT with HMFtools PURPLE"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
