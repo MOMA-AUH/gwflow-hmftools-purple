@@ -73,3 +73,25 @@ class PurpleTests(unittest.TestCase):
             "-gc_profile", "gc_profile.cnp", "-ensembl_data_dir", "ensembl",
             "-threads", "2", "-no_charts", "-output_dir", "./",
         ])
+
+    def test_variant_inputs_and_outputs(self):
+        from gwflow_hmftools_purple import PurpleVariants
+
+        def calls(prefix):
+            return {"vcf": prefix + ".gz", "tbi": prefix + ".idx"}
+
+        sv = {f"{kind}_{key}": value for kind in ("somatic", "germline")
+              for key, value in calls(kind).items()}
+        variants = PurpleVariants(calls("S"), calls("G"), sv, "panel", "s.vcf", "g.vcf")
+        task = build(variants=variants)
+        self.assertEqual(len(task.inputs), 23)
+        self.assertIn("somatic_drivers", task.retained)
+        self.assertIn("germline_drivers", task.retained)
+        self.assertIn("somatic_sv_vcf", task.retained)
+        self.assertEqual(len(task.retained), 14)
+        cmd = shlex.split(task.targets["process"].spec)
+        self.assertIn("-driver_gene_panel", cmd)
+        self.assertIn("-germline_sv_vcf", cmd)
+        del sv["germline_tbi"]
+        with self.assertRaisesRegex(ValueError, "germline_tbi"):
+            build(variants=variants)
