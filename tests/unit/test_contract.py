@@ -21,7 +21,7 @@ class PackageContract(unittest.TestCase):
             "docs/releasing.md", "example/workflow.py", "tests/integration/run_local.py",
             "images/runtime/Apptainer.def",
             ".github/dependabot.yml",
-            *(f"src/{module}/{part}.py" for part in ("__init__", "inputs", "parameters", "resources")),
+            *(f"src/{module}/{part}.py" for part in ("__init__", "inputs", "task", "resources")),
         ):
             with self.subTest(path=path):
                 self.assertTrue((ROOT / path).read_bytes().strip())

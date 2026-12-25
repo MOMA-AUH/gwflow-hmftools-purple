@@ -1,104 +1,82 @@
 # gwflow-hmftools-purple
 
-The example Task counts lines in a UTF-8 text file. `TextInput` holds the input path.
-`CountParameters.minimum_length` sets the minimum character count after removing
-the line ending. Zero includes blank lines. The Task retains `count.txt` as
-`outputs["count"]`. The caller owns file discovery, profiles, and resource limits.
+Fit tumor purity, ploidy, and copy numbers for a matched GRCh38 tumor and
+normal pair with [PURPLE 4.4](https://github.com/hartwigmedical/hmftools/blob/purple-v4.4/purple/README.md).
+The Task consumes AMBER and COBALT profiles. It runs without small variant
+or structural variant calls, driver analysis, or charts.
 
-## Install for a workflow
+## Register a fit
 
-Use the exact Conda command from a published release. The package supplies
-a digest-pinned public GHCR image. Set `GWFLOW_IMAGE_CACHE` to an absolute
-directory shared by the submission host and workers. A staged SIF passed
-as `image=` takes precedence. Development builds require that path.
+Supply distinct sample names matching the two profiles. Pass the named
+outputs of your AMBER and COBALT Tasks or mappings of file paths as in the
+[standalone example](example/workflow.py). Use the same indexed FASTA,
+sequence dictionary, GC profile, and GRCh38 HMF Ensembl cache for the pair.
 
-The [example](example/workflow.py) loads [profile.toml](example/profile.toml).
-From the example directory, run `gwflow run --dry-run --details` with your
-configured backend. After `gwflow run` and `gwflow wait`, the sample result
-in `results/summary/count.txt` should be `2`. For local execution, start
-`gwflow -b local workers -n 2 --max-memory 4g` in the same directory first,
-and pass `-b local` before each subcommand. Set `WORKFLOW_SIF` to the
-absolute path of your image when using a development build.
+```python
+from gwflow_hmftools_purple import PurpleReference, purple
 
-## Test a checkout
+fit = gwf.task(
+    purple(
+        tumor="T", normal="N",
+        amber=frequencies.outputs,
+        cobalt=depth.outputs,
+        fasta="ref.fa", fai="ref.fa.fai", sequence_dict="ref.dict",
+        gc_profile="gc.cnp",
+        reference=PurpleReference("ensembl_gene_data.csv", "ensembl_trans_exon_data.csv"),
+        resources={"cores": 4, "memory": "8g", "walltime": "01:00:00"},
+        image="/shared/purple.sif",
+    ),
+    key="pair",
+)
+```
 
-Use x86-64 Linux, Python 3.12, Conda, and native Apptainer. On HPC, run
-the fixture inside a compute allocation. Choose scratch space that allows
-unprivileged builds and is visible to the workers.
+| Input | Required keys |
+| --- | --- |
+| AMBER | `b_allele_frequencies` (gzipped TSV), `tumor_segments` (PCF), `quality_control` |
+| COBALT | `read_depth_ratios` (gzipped TSV), `tumor_segments` (PCF), `normal_segments` (PCF) |
+
+Use `fit.outputs["purity"]` for the fit table including ploidy. Inspect
+`purple_qc` before using the results. The `somatic_copy_numbers` and
+`gene_copy_numbers` tables report segment and gene estimates, respectively.
+All four outputs survive cleanup.
+
+Set cores, memory, and walltime for each pair. The Task passes the core
+count to PURPLE and reserves three quarters of the memory for the Java
+heap. Slurm users can also specify account and queue. Development builds
+require an absolute path to the SIF. Release builds can use the published
+image by digest when you omit `image`.
+
+## Build and validate
+
+Use native x86-64 Linux, Apptainer with local build privileges, Conda with
+conda-build, and Python 3.12. The [runtime lock](images/runtime/envs/runtime/conda-linux-64.lock)
+pins Java 17 and Bioconda `hmftools-purple=4.4=hdfd78af_1`.
 
 ```bash
-conda env create -f environment.yml
-conda activate gwflow-hmftools-purple-dev
 scratch=$(mktemp -d)
-(cd images/runtime && apptainer build --fakeroot "$scratch/runtime.sif" Apptainer.def)
+GITHUB_SHA=$(git rev-parse HEAD) python scripts/runtime_image.py ci "$scratch/image"
 bash scripts/build-package.sh "$scratch/package"
 bash scripts/validate-package.sh "$scratch"/package/*.conda \
-  "$scratch/runtime.sif" "$scratch/test" 1.2.1
+  "$scratch/image/runtime.sif" "$scratch/test" 1.2.1
 ```
 
-For fast checks in the development environment, run
-`PYTHONPATH=src python -m unittest discover -s tests/unit -v`.
-CI also checks a fresh Conda installation, cleanup, reuse, and recomputation
-when a parameter changes. See [the release guide](docs/releasing.md).
-
-## Change the runtime
-
-All targets share one Apptainer image. The starter has one Conda environment
-in [envs/runtime](images/runtime/envs/runtime). Add another when tools need
-incompatible dependencies. Each directory under `images/runtime/envs/` maps
-to `/opt/conda/envs/<directory>` in the image. Use a lowercase letter followed
-by lowercase letters, digits, underscores, or hyphens.
-
-For example, to add a separate environment for jq, create
-`images/runtime/envs/json/environment.yml` with these contents.
-
-```yaml
-name: json
-channels:
-  - conda-forge
-  - nodefaults
-dependencies:
-  - jq
-```
-
-Generate the explicit SHA-256 lock on x86-64 Linux. Use a fresh prefix each
-time you edit an environment. Set `env` to the directory you changed.
+With the package installed and local gwflow workers running in the example
+directory, run the artificial chromosome 21 pair once in a clean directory.
 
 ```bash
-env=images/runtime/envs/json
-scratch=$(mktemp -d)
-conda env create -p "$scratch/tools" -f "$env/environment.yml"
-conda list -p "$scratch/tools" --explicit --sha256 > "$env/conda-linux-64.lock"
+cd example
+export PURPLE_SIF="$scratch/image/runtime.sif"
+python prepare.py
+gwflow config set backend local
+gwflow run purple__example
+gwflow wait purple__example --interval 2
+cat results/purple__example/T.purple.qc
+gwflow clean purple__example --delete
+gwflow run purple__example
 ```
 
-Review and commit both files. The build copies the entire `envs/` directory
-into the public image and installs from the locks. Keep credentials, private
-channels, and unrelated files out of this directory.
-
-Use `micromamba run -p` in each target's tracked command. This activates the
-chosen environment for the command and its child processes, including any
-package activation scripts. The image sets no global default. For example, with
-`input.json` staged and `output.json` declared as an output, use
-
-```python
-target << "micromamba run -p /opt/conda/envs/json jq -S . input.json > output.json"
-```
-
-For a pipeline, run the whole shell under one activation so every stage
-uses the same environment. Enable `pipefail` to propagate failures.
-
-```python
-import shlex
-
-pipeline = "jq -c '.[]' input.json | jq -s . > output.json"
-target << shlex.join(["micromamba", "run", "-p", "/opt/conda/envs/json",
-                      "bash", "-euo", "pipefail", "-c", pipeline])
-```
-
-Add a probe such as `micromamba run -p /opt/conda/envs/json jq --version` to `%test` in
-[Apptainer.def](images/runtime/Apptainer.def). Update the sample probe and
-Task if you rename or remove `runtime`.
-
-Rebuild and [test the checkout](#test-a-checkout). CI verifies each embedded
-lock and the installed packages in its own prefix. Changing any environment
-changes the fingerprint of the shared image.
+The [fixture](example/prepare.py) generates an artificial reference, a
+depth and allele-balance shift, and invented annotations. Use it only to
+test software behavior. Scientific concordance with a full variant-assisted
+analysis has not been evaluated. See [the release guide](docs/releasing.md)
+for image verification and publication.

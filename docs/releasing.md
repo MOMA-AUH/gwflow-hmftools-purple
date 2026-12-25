@@ -10,7 +10,7 @@ Give GitHub Actions in this repository access to the GHCR package `gwflow-hmftoo
 
 Configure the GitHub environment `anaconda-release` to allow deployments only from tags matching `v*`. Store `ANACONDA_API_TOKEN` as a GitHub Actions environment secret. Give the token upload access for the workflow package in the MOMA-AUH Anaconda.org channel. The Conda upload job uses the environment and reads the environment secret. The release notes job requests `contents: write`.
 
-The hosted Ubuntu jobs install native x86-64 Apptainer. They need access to GitHub, GHCR, Docker Hub, and the Conda channels. They use synthetic text input. Each worker process uses a SIF file staged on its host.
+The hosted Ubuntu jobs install native x86-64 Apptainer. They need access to GitHub, GHCR, Docker Hub, and the Conda channels. They use synthetic chromosome 21 profiles. Each worker process uses a SIF file staged on its host.
 
 ## Check the version before preparing a release
 

@@ -1,6 +1,6 @@
-from .inputs import TextInput
-from .parameters import CountParameters
-from .resources import Resources
-from .task import count_lines
+"""Paired PURPLE copy-number fitting for gwflow."""
 
-__all__ = ["TextInput", "CountParameters", "Resources", "count_lines"]
+from .inputs import PurpleReference
+from .task import purple
+
+__all__ = ["PurpleReference", "purple"]

@@ -1,2 +1,4 @@
-[count]
-minimum_length = 1
+[resources]
+cores = 2
+memory = "3g"
+walltime = "00:20:00"
