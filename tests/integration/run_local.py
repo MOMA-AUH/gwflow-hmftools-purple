@@ -62,6 +62,9 @@ def check_fit(directory):
             assert "#CHROM" in text
             if kind == "somatic":
                 assert "PURPLE_CN=" in text and "33599202" in text
+    tracks = read("segment.tsv")
+    assert tracks and all(row["chromosome"] == "chr21" for row in tracks)
+    assert any(int(row["bafCount"]) and float(row["observedTumorRatio"]) > 0 for row in tracks)
     assert any(row["chromosome"] == "21" and row["arm"] == "Q" for row in read("chromosome_arm.tsv"))
     with (directory / "T.purple.germline_amp_del.tsv").open() as stream:
         assert {"gene", "germlineStatus", "reportedStatus"} <= set(stream.readline().split())
