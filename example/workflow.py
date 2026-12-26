@@ -30,3 +30,6 @@ fit = gwf.task(
     ),
     key="example",
 )
+circos = fit.outputs["plot_circos"]
+chromosome_arms = fit.outputs["chromosome_arm_copy_numbers"]
+germline_events = fit.outputs["germline_amp_del"]

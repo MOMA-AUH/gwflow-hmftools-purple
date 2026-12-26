@@ -26,8 +26,17 @@ def _image(path):
 def _stage_variants(variants, tumor, staged, outputs):
     if not isinstance(variants, PurpleVariants):
         raise TypeError("variants must be PurpleVariants")
+    outputs["chromosome_arm_copy_numbers"] = f"{tumor}.purple.chromosome_arm.tsv"
+    outputs["germline_amp_del"] = f"{tumor}.purple.germline_amp_del.tsv"
     staged["drivers.tsv"] = variants.driver_panel
-    flags = ["-driver_gene_panel", "drivers.tsv"]
+    for key, suffix in (
+        ("circos", "circos"), ("input", "input"), ("copy_number", "copynumber"),
+        ("minor_allele", "map"), ("purity_range", "purity.range"),
+        ("clonality", "somatic.clonality"), ("rainfall", "somatic.rainfall"),
+        ("variant_copy_number", "somatic"),
+    ):
+        outputs[f"plot_{key}"] = f"plot/{tumor}.{suffix}.png"
+    flags = ["-driver_gene_panel", "drivers.tsv", "-circos", "/opt/conda/envs/runtime/bin/circos"]
     for mode in ("somatic", "germline"):
         hotspots = getattr(variants, mode + "_hotspots")
         path = mode + (".vcf.gz" if str(hotspots).endswith(".gz") else ".vcf")
@@ -110,6 +119,7 @@ def purple(
         "purple_qc": f"{tumor}.purple.qc",
     }
     extra = _stage_variants(variants, tumor, staged, outputs) if variants is not None else []
+    chart_flags = [] if variants is not None else ["-no_charts"]
     task = Task(inputs=list(staged.values()))
     target = task.target("process", inputs=task.inputs, stage_as=staged,
                          outputs=list(outputs.values()), image=_image(image), **options)
@@ -119,7 +129,7 @@ def purple(
         "-amber_dir", "amber", "-cobalt_dir", "cobalt",
         "-ref_genome", "reference.fa", "-ref_genome_version", "38",
         "-gc_profile", "gc_profile.cnp", "-ensembl_data_dir", "ensembl",
-        *extra, "-threads", str(options["cores"]), "-no_charts", "-output_dir", "./",
+        *extra, "-threads", str(options["cores"]), *chart_flags, "-output_dir", "./",
     ])
     for key, filename in outputs.items():
         task.retain(key, source=target.output(filename), path=filename)
