@@ -14,7 +14,7 @@ runs:
         curl -fsSL --retry 3 -o "$deb" https://github.com/apptainer/apptainer/releases/download/v1.5.4/apptainer_1.5.4_amd64.deb
         echo "281cf9bd68f16b6f7c34a3a94d77668bc327b9c09db0412ce7890162734a97f7  $deb" | sha256sum -c -
         sudo apt-get update -qq
-        sudo apt-get install -y "$deb"
+        sudo apt-get install -y "$deb" tabix
         test "$(apptainer --version)" = 'apptainer version 1.5.4'
     - if: inputs.conda == 'true'
       uses: conda-incubator/setup-miniconda@be893c923ea9cf1cf7cd510fbdde27c7e18cbdcb # v4

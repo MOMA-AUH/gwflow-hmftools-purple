@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import gzip
 import hashlib
 import json
 import os
@@ -49,6 +50,18 @@ def check_fit(directory):
     with (directory / "T.purple.qc").open() as stream:
         qc = dict(csv.reader(stream, delimiter="\t"))
     assert qc["QCStatus"] == "PASS" and int(qc["CopyNumberSegments"]) == len(segments)
+    driver, = read("driver.catalog.somatic.tsv")
+    assert (driver["gene"], driver["driver"]) == ("TEST21", "MUTATION")
+    assert read("driver.catalog.germline.tsv") == []
+    for kind in ("somatic", "germline", "sv", "sv.germline"):
+        path = directory / f"T.purple.{kind}.vcf.gz"
+        with gzip.open(str(path) + ".tbi", "rb") as stream:
+            assert stream.read(4) == b"TBI\x01"
+        with gzip.open(path, "rt") as stream:
+            text = stream.read()
+            assert "#CHROM" in text
+            if kind == "somatic":
+                assert "PURPLE_CN=" in text and "33599202" in text
     return len(segments)
 
 
@@ -70,11 +83,11 @@ def exercise(work):
     assert run() == first
     # Change an input and require a fresh fit using the updated annotation.
     genes = work / "data/ensembl_gene_data.csv"
-    genes.write_text(genes.read_text().replace(",TEST21,", ",RENAMED21,"))
+    genes.write_text(genes.read_text().replace(",q22,", ",q23,"))
     assert status()["next_action"] == "run"
     second = run()
     assert first != second
-    assert "RENAMED21" in (results / "T.purple.cnv.gene.tsv").read_text()
+    assert "q23" in (results / "T.purple.cnv.gene.tsv").read_text()
     return {"initial_attempt": first, "changed_attempt": second, "segments": segments}
 
 
