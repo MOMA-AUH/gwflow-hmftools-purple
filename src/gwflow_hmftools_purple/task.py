@@ -7,7 +7,7 @@ from pathlib import Path
 
 from gwflow import Task, task_template
 
-from .inputs import PurpleReference
+from .inputs import PurpleReference, PurpleVariants
 from .resources import job_budget
 
 
@@ -23,6 +23,35 @@ def _image(path):
     return manifest["runtime"]["registry_ref"]
 
 
+def _stage_variants(variants, tumor, staged, outputs):
+    if not isinstance(variants, PurpleVariants):
+        raise TypeError("variants must be PurpleVariants")
+    staged["drivers.tsv"] = variants.driver_panel
+    flags = ["-driver_gene_panel", "drivers.tsv"]
+    for mode in ("somatic", "germline"):
+        hotspots = getattr(variants, mode + "_hotspots")
+        path = mode + (".vcf.gz" if str(hotspots).endswith(".gz") else ".vcf")
+        staged[path] = hotspots
+        flags.extend([f"-{mode}_hotspots", path])
+        outputs[mode + "_drivers"] = f"{tumor}.purple.driver.catalog.{mode}.tsv"
+        for is_sv in (False, True):
+            key = mode + ("_sv" if is_sv else "")
+            calls = variants.structural if is_sv else getattr(variants, mode)
+            prefix = mode + "_" if is_sv else ""
+            suffix = {"somatic_sv": "sv", "germline_sv": "sv.germline"}.get(key, key)
+            vcf = f"calls/{key}.vcf.gz"
+            flags.extend([f"-{key}_vcf", vcf])
+            for kind, ext in (("vcf", ""), ("tbi", ".tbi")):
+                if not isinstance(calls, Mapping) or calls.get(prefix + kind) is None:
+                    raise ValueError(f"{key} requires {prefix + kind}")
+                staged[vcf + ext] = calls[prefix + kind]
+                name = f"{tumor}.purple.{suffix}.vcf.gz{ext}"
+                if len(name) > 255:
+                    raise ValueError("PURPLE output filename exceeds 255 bytes")
+                outputs[key + "_" + kind] = name
+    return flags
+
+
 @task_template
 def purple(
     *,
@@ -36,6 +65,7 @@ def purple(
     gc_profile: str | Path,
     reference: PurpleReference,
     resources: Mapping,
+    variants: PurpleVariants | None = None,
     image: str | Path | None = None,
 ) -> Task:
     """Fit paired GRCh38 purity and copy numbers from named AMBER and COBALT outputs."""
@@ -79,6 +109,7 @@ def purple(
         "gene_copy_numbers": f"{tumor}.purple.cnv.gene.tsv",
         "purple_qc": f"{tumor}.purple.qc",
     }
+    extra = _stage_variants(variants, tumor, staged, outputs) if variants is not None else []
     task = Task(inputs=list(staged.values()))
     target = task.target("process", inputs=task.inputs, stage_as=staged,
                          outputs=list(outputs.values()), image=_image(image), **options)
@@ -88,7 +119,7 @@ def purple(
         "-amber_dir", "amber", "-cobalt_dir", "cobalt",
         "-ref_genome", "reference.fa", "-ref_genome_version", "38",
         "-gc_profile", "gc_profile.cnp", "-ensembl_data_dir", "ensembl",
-        "-threads", str(options["cores"]), "-no_charts", "-output_dir", "./",
+        *extra, "-threads", str(options["cores"]), "-no_charts", "-output_dir", "./",
     ])
     for key, filename in outputs.items():
         task.retain(key, source=target.output(filename), path=filename)
