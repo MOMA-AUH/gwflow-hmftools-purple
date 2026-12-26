@@ -96,7 +96,8 @@ class PurpleTests(unittest.TestCase):
                              ("clonality", "somatic.clonality"), ("rainfall", "somatic.rainfall"),
                              ("variant_copy_number", "somatic")):
             self.assertEqual(task.retained[f"plot_{name}"][1], f"plot/Case-T.{suffix}.png")
-        self.assertEqual(len(task.retained), 24)
+        self.assertEqual(task.retained["purple_segments"][1], "Case-T.purple.segment.tsv")
+        self.assertEqual(len(task.retained), 25)
         self.assertNotIn("-no_charts", task.targets["process"].spec)
         cmd = shlex.split(task.targets["process"].spec)
         self.assertIn("-driver_gene_panel", cmd)
