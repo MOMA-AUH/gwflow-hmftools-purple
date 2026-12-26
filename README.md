@@ -3,7 +3,7 @@
 Fit tumor purity, ploidy, and copy numbers for a matched GRCh38 tumor and
 normal pair with [PURPLE 4.4](https://github.com/hartwigmedical/hmftools/blob/purple-v4.4/purple/README.md).
 Use AMBER and COBALT profiles alone, or supply `variants=PurpleVariants(...)`
-for variant-assisted fitting and driver analysis. Charts are disabled.
+for variant-assisted fitting and driver analysis. Profile-only fits omit charts.
 
 Pass the somatic and germline PAVE outputs, ESVEE outputs, driver panel TSV,
 and somatic and germline hotspot VCFs as shown in the [example](example/workflow.py).
@@ -12,6 +12,12 @@ outputs, it retains `somatic_drivers`, `germline_drivers`, and four pairs
 of VCFs and indexes. Use the keys `somatic_vcf`, `germline_vcf`,
 `somatic_sv_vcf`, and `germline_sv_vcf`, replacing `_vcf` with `_tbi`
 for indexes. Existing profile-only calls work unchanged.
+
+Variant-assisted fits also retain `chromosome_arm_copy_numbers`,
+`germline_amp_del`, and eight PNG files under `plot/` for ORANGE.
+Use the keys `plot_circos`, `plot_input`, `plot_copy_number`, `plot_minor_allele`,
+`plot_purity_range`, `plot_clonality`, `plot_rainfall`, and `plot_variant_copy_number`.
+The runtime provides Circos and R.
 
 ## Register a fit
 
