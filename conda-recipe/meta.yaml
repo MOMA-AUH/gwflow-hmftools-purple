@@ -26,7 +26,7 @@ test:
   imports:
     - gwflow_hmftools_purple
   commands:
-    - python -c "from gwflow_hmftools_purple import PurpleReference, PurpleVariants, purple"
+    - python -c "from gwflow_hmftools_purple import PurpleReference, PurpleVariants, purple; from inspect import signature; assert signature(purple).parameters['variants'].default is None"
     - python -c "import json; from importlib.resources import files; json.loads(files('gwflow_hmftools_purple').joinpath('image-manifest.json').read_text())"
 
 about:

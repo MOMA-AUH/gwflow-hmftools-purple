@@ -62,6 +62,16 @@ def check_fit(directory):
             assert "#CHROM" in text
             if kind == "somatic":
                 assert "PURPLE_CN=" in text and "33599202" in text
+    assert any(row["chromosome"] == "21" and row["arm"] == "Q" for row in read("chromosome_arm.tsv"))
+    with (directory / "T.purple.germline_amp_del.tsv").open() as stream:
+        assert {"gene", "germlineStatus", "reportedStatus"} <= set(stream.readline().split())
+    for suffix in ("circos", "input", "copynumber", "map", "purity.range",
+                   "somatic.clonality", "somatic.rainfall", "somatic"):
+        path = directory / "plot" / f"T.{suffix}.png"
+        with path.open("rb") as stream:
+            assert stream.read(8) == b"\x89PNG\r\n\x1a\n", path
+            assert stream.read(8).endswith(b"IHDR"), path
+            assert all(int.from_bytes(stream.read(4), "big") > 0 for _ in range(2)), path
     return len(segments)
 
 
