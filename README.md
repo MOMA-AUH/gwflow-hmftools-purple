@@ -13,7 +13,8 @@ of VCFs and indexes. Use the keys `somatic_vcf`, `germline_vcf`,
 `somatic_sv_vcf`, and `germline_sv_vcf`, replacing `_vcf` with `_tbi`
 for indexes. Existing profile-only calls work unchanged.
 
-Variant-assisted fits also retain `chromosome_arm_copy_numbers`,
+Variant-assisted fits also retain `purple_segments` for the LINX visualizer,
+`chromosome_arm_copy_numbers`,
 `germline_amp_del`, and eight PNG files under `plot/` for ORANGE.
 Use the keys `plot_circos`, `plot_input`, `plot_copy_number`, `plot_minor_allele`,
 `plot_purity_range`, `plot_clonality`, `plot_rainfall`, and `plot_variant_copy_number`.

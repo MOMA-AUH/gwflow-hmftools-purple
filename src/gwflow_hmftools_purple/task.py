@@ -27,6 +27,7 @@ def _stage_variants(variants, tumor, staged, outputs):
     if not isinstance(variants, PurpleVariants):
         raise TypeError("variants must be PurpleVariants")
     outputs["chromosome_arm_copy_numbers"] = f"{tumor}.purple.chromosome_arm.tsv"
+    outputs["purple_segments"] = f"{tumor}.purple.segment.tsv"
     outputs["germline_amp_del"] = f"{tumor}.purple.germline_amp_del.tsv"
     staged["drivers.tsv"] = variants.driver_panel
     for key, suffix in (
