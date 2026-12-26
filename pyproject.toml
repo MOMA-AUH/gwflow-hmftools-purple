@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gwflow-hmftools-purple"
-version = "0.2.0"
+version = "0.3.0"
 description = "Fit paired tumor purity and copy numbers from AMBER and COBALT with HMFtools PURPLE"
 readme = "README.md"
 license = "MIT"

@@ -88,7 +88,16 @@ class PurpleTests(unittest.TestCase):
         self.assertIn("somatic_drivers", task.retained)
         self.assertIn("germline_drivers", task.retained)
         self.assertIn("somatic_sv_vcf", task.retained)
-        self.assertEqual(len(task.retained), 14)
+        for name, suffix in (("chromosome_arm_copy_numbers", "chromosome_arm"),
+                             ("germline_amp_del", "germline_amp_del")):
+            self.assertEqual(task.retained[name][1], f"Case-T.purple.{suffix}.tsv")
+        for name, suffix in (("circos", "circos"), ("input", "input"), ("copy_number", "copynumber"),
+                             ("minor_allele", "map"), ("purity_range", "purity.range"),
+                             ("clonality", "somatic.clonality"), ("rainfall", "somatic.rainfall"),
+                             ("variant_copy_number", "somatic")):
+            self.assertEqual(task.retained[f"plot_{name}"][1], f"plot/Case-T.{suffix}.png")
+        self.assertEqual(len(task.retained), 24)
+        self.assertNotIn("-no_charts", task.targets["process"].spec)
         cmd = shlex.split(task.targets["process"].spec)
         self.assertIn("-driver_gene_panel", cmd)
         self.assertIn("-germline_sv_vcf", cmd)
